@@ -41,6 +41,13 @@ export const MESES = [
   "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
 ];
 
+/** Primer mes que cuenta. Lo anterior se conserva en la base, pero está bloqueado y no suma en ningún total. */
+export const INICIO = { anio: 2026, mes: 10 };
+export const INICIO_FECHA = `${INICIO.anio}-${String(INICIO.mes).padStart(2, "0")}-01`;
+export const mesActivo = (anio: number, mes: number) => anio * 12 + mes >= INICIO.anio * 12 + INICIO.mes;
+/** Primer mes disponible de un año. */
+export const primerMes = (anio: number) => (anio === INICIO.anio ? INICIO.mes : 1);
+
 export type Partida = {
   id: number; anio: number; mes: number; persona: Persona; tipo: Tipo; nombre: string;
   estimado: number | null; real: number | null; objetivo_id: number | null; orden: number;

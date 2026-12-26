@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { agregarMovimiento, agregarPartida, agregarUso } from "@/lib/actions";
 import { fmt, money, parseNum } from "@/lib/format";
-import { MESES, PERSONAS, type Partida, type Persona, type ProvisionMes, type Vista } from "@/lib/types";
+import { INICIO_FECHA, MESES, PERSONAS, type Partida, type Persona, type ProvisionMes, type Vista } from "@/lib/types";
 import { toast, useSave } from "./fields";
 
 type Props = { anio: number; mes: number; vista: Vista; partidas: Partida[]; provisiones: ProvisionMes[] };
@@ -109,7 +109,7 @@ function Modal({ anio, mes, vista, partidas, provisiones, onClose }: Props & { o
           {modo === "ingreso" ? <p className="hint-text full">Se suma a los ingresos de {MESES[mes - 1].toLowerCase()}.</p> : (
             <>
               <label className={"lbl" + (modo === "provision" ? " full" : "")}>Fecha
-                <input className="field" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} required />
+                <input className="field" type="date" min={INICIO_FECHA} value={fecha} onChange={(e) => setFecha(e.target.value)} required />
               </label>
               <label className="lbl full">Nota
                 <input ref={nota} className="field" placeholder="Opcional" />

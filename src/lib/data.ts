@@ -1,6 +1,7 @@
 import "server-only";
 import { q } from "./db";
 import { personaParam } from "./vista";
+import { INICIO, INICIO_FECHA, mesActivo } from "./types";
 import type {
   AporteHogar, Movimiento, Objetivo, ObjetivoAporte, Partida, Persona, Plantilla, MesIniciado, Provision, ProvisionMes, ProvisionUso, ResumenRow, Vista,
 } from "./types";
@@ -55,7 +56,7 @@ export async function getMes(anio: number, mes: number, vista: Vista) {
 
 /** Plan vs real por mes y categoría (hoja "Resumen anual"). */
 export async function getResumen(anio: number, vista: Vista) {
-  return q<ResumenRow>(
+  const rows = await q<ResumenRow>(
     `WITH p AS (
        SELECT mes, tipo, SUM(estimado) AS e, SUM(real) AS r
          FROM fin.partidas WHERE anio=$1 AND mes>0 AND ${P("persona", 2)} AND ${sinAportesEnTodos(2)} GROUP BY mes, tipo
@@ -90,6 +91,7 @@ export async function getResumen(anio: number, vista: Vista) {
      ORDER BY 1, 2`,
     [anio, personaParam(vista)],
   );
+  return rows.filter((r) => mesActivo(anio, r.mes));
 }
 
 /**
@@ -102,19 +104,20 @@ export async function getBolsillos(anio: number) {
        SELECT persona, CASE WHEN tipo='ingreso' THEN real ELSE 0 END AS ing,
               CASE WHEN tipo IN ('aporte','ahorro','gasto_fijo','deuda') THEN real ELSE 0 END AS us,
               CASE WHEN tipo='aporte' THEN real ELSE 0 END AS ap
-         FROM fin.partidas WHERE anio=$1 AND mes>0
+         FROM fin.partidas WHERE anio=$1 AND mes>0 AND anio*12+mes >= $2
        UNION ALL
-       SELECT 'hogar', real, 0, 0 FROM fin.partidas WHERE anio=$1 AND mes>0 AND tipo='aporte'
+       SELECT 'hogar', real, 0, 0 FROM fin.partidas WHERE anio=$1 AND mes>0 AND anio*12+mes >= $2 AND tipo='aporte'
        UNION ALL
-       SELECT persona, 0, cantidad, 0 FROM fin.movimientos WHERE EXTRACT(YEAR FROM fecha)=$1
+       SELECT persona, 0, cantidad, 0 FROM fin.movimientos WHERE EXTRACT(YEAR FROM fecha)=$1 AND fecha >= $3::date
        UNION ALL
-       SELECT pv.persona, 0, a.real, 0 FROM fin.provision_aportes a JOIN fin.provisiones pv ON pv.id=a.provision_id WHERE pv.anio=$1
+       SELECT pv.persona, 0, a.real, 0 FROM fin.provision_aportes a JOIN fin.provisiones pv ON pv.id=a.provision_id
+        WHERE pv.anio=$1 AND pv.anio*12+a.mes >= $2
      )
      SELECT persona, COALESCE(SUM(ing),0)::float AS ingresos, COALESCE(SUM(us),0)::float AS usado,
             COALESCE(SUM(ap),0)::float AS aportes
        FROM x GROUP BY persona
       ORDER BY array_position(ARRAY['gabriel','mel','hogar'], persona)`,
-    [anio],
+    [anio, INICIO.anio * 12 + INICIO.mes, INICIO_FECHA],
   );
 }
 
@@ -169,7 +172,7 @@ export async function getObjetivos(vista: Vista) {
          SELECT objetivo_id, fecha, monto FROM fin.objetivo_aportes
          UNION ALL
          SELECT objetivo_id, make_date(anio, mes, 1), real FROM fin.partidas
-          WHERE objetivo_id IS NOT NULL AND mes > 0 AND real IS NOT NULL
+          WHERE objetivo_id IS NOT NULL AND mes > 0 AND real IS NOT NULL AND anio*12+mes >= $2
        )
        SELECT o.*,
               (o.monto_inicial + COALESCE((SELECT SUM(monto) FROM contrib c WHERE c.objetivo_id=o.id),0))::float AS acumulado,
@@ -178,7 +181,7 @@ export async function getObjetivos(vista: Vista) {
                           AND c.fecha <= CURRENT_DATE),0) / 3.0)::float AS ritmo
          FROM fin.objetivos o WHERE ${P("o.persona", 1)}
         ORDER BY (o.estado='logrado'), (o.estado='pausado'), o.prioridad, o.fecha_meta NULLS LAST, o.id`,
-      [p],
+      [p, INICIO.anio * 12 + INICIO.mes],
     ),
     q<ObjetivoAporte>(
       `SELECT a.* FROM fin.objetivo_aportes a JOIN fin.objetivos o ON o.id=a.objetivo_id

@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import type { Vista } from "./types";
+import { INICIO, type Vista } from "./types";
 
 export const VISTA_COOKIE = "fin_vista";
 export const ANIO_COOKIE = "fin_anio";
@@ -10,7 +10,7 @@ export async function getContexto() {
   const v = c.get(VISTA_COOKIE)?.value;
   const vista: Vista = v === "gabriel" || v === "mel" || v === "hogar" ? v : "todos";
   const a = Number(c.get(ANIO_COOKIE)?.value);
-  const anio = Number.isInteger(a) && a >= 2000 && a <= 2100 ? a : new Date().getFullYear();
+  const anio = Number.isInteger(a) && a >= INICIO.anio && a <= 2100 ? a : Math.max(INICIO.anio, new Date().getFullYear());
   return { vista, anio };
 }
 

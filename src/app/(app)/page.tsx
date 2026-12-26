@@ -7,13 +7,13 @@ import { ESTADO_CHIP, ESTADO_TXT, gastoPorCategoria, porColocar, proyeccion, rea
 import { getBolsillos, getMes, getObjetivos, getPlantillas, getProvisiones, getResumen } from "@/lib/data";
 import { asegurarMesActual } from "@/lib/meses";
 import { money, pct, sum } from "@/lib/format";
-import { MESES, SALIDAS, personaNombre, type ResumenRow } from "@/lib/types";
+import { MESES, SALIDAS, mesActivo, personaNombre, primerMes, type ResumenRow } from "@/lib/types";
 import { getContexto } from "@/lib/vista";
 
 export default async function Dashboard() {
   const { vista, anio } = await getContexto();
   const hoy = new Date();
-  const mesActual = anio === hoy.getFullYear() ? hoy.getMonth() + 1 : anio < hoy.getFullYear() ? 12 : 1;
+  const mesActual = anio === hoy.getFullYear() ? hoy.getMonth() + 1 : anio < hoy.getFullYear() ? 12 : primerMes(anio);
 
   await asegurarMesActual(anio, mesActual);
 
@@ -45,7 +45,7 @@ export default async function Dashboard() {
     label: m.slice(0, 3),
     ingreso: resumen.find((r) => r.mes === i + 1 && r.tipo === "ingreso")?.real ?? 0,
     salidas: Object.fromEntries(SALIDAS.map((c) => [c, resumen.find((r) => r.mes === i + 1 && r.tipo === c)?.real ?? 0])),
-  }));
+  })).filter((_, i) => mesActivo(anio, i + 1));
 
   // Alertas: categorías excedidas este mes
   const gasto = gastoPorCategoria(mes.movimientos);

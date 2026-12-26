@@ -146,6 +146,7 @@ button { font: inherit; color: inherit; }
 /* month strip: control compacto */
 .months { display: inline-flex; max-width: 100%; gap: 2px; overflow-x: auto; padding: 4px; margin-bottom: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; scrollbar-width: none; }
 .months a { text-decoration: none; padding: 6px 11px; border-radius: 8px; font-weight: 600; font-size: 13px; color: var(--muted); white-space: nowrap; border: 1px solid transparent; }
+.months .bloqueado { display: inline-flex; align-items: center; gap: 4px; padding: 6px 8px; font-weight: 500; font-size: 13px; color: var(--muted); opacity: .5; cursor: not-allowed; white-space: nowrap; border: 1px solid transparent; }
 .months a:hover { background: var(--line-2); color: var(--ink); }
 .months a.on { background: #030000; color: #ebffff; }
 .months a.base { color: var(--green-ink); }
@@ -384,6 +385,7 @@ label.lbl { display: flex; flex-direction: column; gap: 5px; font-size: 12px; fo
 .registro.empezar p { margin: 4px 0 0; color: var(--muted); }
 .reg-tpl { display: inline-flex; align-items: center; gap: 2px; }
 .reg-tpl .field { width: auto; max-width: 190px; padding: 4px 8px; font-size: 12.5px; font-weight: 600; }
+.icon-btn:disabled { opacity: .3; cursor: not-allowed; pointer-events: none; }
 .icon-btn.neutro:hover { color: var(--ink); background: var(--line-2); }
 .reg-avance { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; font-size: 13px; color: var(--muted); }
 .reg-avance .bar { flex: 1; }
@@ -481,6 +483,8 @@ label.lbl { display: flex; flex-direction: column; gap: 5px; font-size: 12px; fo
   .addrow .field.n { flex: 0 0 104px; }
   .addrow .btn { min-height: 36px; }
   .reg-btn { min-height: 38px; }
+  /* en pantallas angostas los meses bloqueados no ocupan espacio */
+  .months .bloqueado { display: none; }
   /* en Análisis los indicadores van de dos en dos para llegar antes al registro */
   .kpis:has(+ .registro) { grid-template-columns: 1fr 1fr; gap: 10px; }
   .kpis:has(+ .registro) .kpi { padding: 11px 13px; }

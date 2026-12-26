@@ -6,6 +6,7 @@ Presupuesto del hogar para Gabriel y Mel. Next.js 16 (App Router) + Postgres en 
 
 - **Gabriel** y **Mel** manejan sus finanzas por separado: ingresos, ahorros, gastos fijos, gastos variables, deudas y un **aporte al hogar**.
 - El **Hogar** es el fondo común. Sus ingresos son los aportes de los dos y tiene sus propios gastos, ahorros, provisiones y objetivos. Lo que sobra cada mes se acumula como **saldo libre del fondo**.
+- Las cuentas empiezan en **octubre de 2026** (`INICIO` en `src/lib/types.ts`). Los meses anteriores están bloqueados y no suman, aunque sus datos se conservan.
 - **Resumen** consolida los tres bolsillos sin contar los aportes dos veces (son dinero que pasa de un bolsillo a otro).
 
 Lógica heredada del Excel original:

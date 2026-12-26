@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { pool, q } from "./db";
 import { aplicarPlantillaAMes, copiarPorDefecto } from "./meses";
 import { ANIO_COOKIE, VISTA_COOKIE } from "./vista";
-import type { Persona, Tipo, Vista } from "./types";
+import { INICIO, INICIO_FECHA, mesActivo, type Persona, type Tipo, type Vista } from "./types";
 
 type Num = number | null;
 const TIPOS: Tipo[] = ["ingreso", "aporte", "ahorro", "gasto_fijo", "gasto_variable", "deuda"];
@@ -18,6 +18,23 @@ const int = (v: unknown, min: number, max: number) => {
 };
 const id = (v: unknown) => int(v, 1, 2 ** 31 - 1);
 const anioOk = (v: unknown) => int(v, 2000, 2100);
+const BLOQUEADO = "Ese mes está bloqueado";
+/** Año y mes válidos y no anteriores al inicio. */
+const mesOk = (anio: unknown, mes: unknown): [number, number] => {
+  const a = anioOk(anio), m = int(mes, 1, 12);
+  if (!mesActivo(a, m)) throw new Error(BLOQUEADO);
+  return [a, m];
+};
+const fechaActiva = (v: string | null) => {
+  if (v && v < INICIO_FECHA) throw new Error(BLOQUEADO);
+  return v;
+};
+/** Impide tocar partidas o movimientos de un mes bloqueado. */
+async function filaActiva(tabla: "partidas" | "movimientos", rowId: unknown) {
+  const fecha = tabla === "partidas" ? "make_date(anio, GREATEST(mes,1), 1)" : "fecha";
+  const [f] = await q<{ fecha: string }>(`SELECT ${fecha} AS fecha FROM fin.${tabla} WHERE id=$1`, [id(rowId)]);
+  if (f) fechaActiva(f.fecha);
+}
 const numOk = (v: unknown): Num => {
   if (v === null || v === undefined || v === "") return null;
   const n = Number(v);
@@ -75,7 +92,7 @@ export async function setVista(v: Vista) {
 
 export async function setAnio(a: number) {
   return run(async () => {
-    (await cookies()).set(ANIO_COOKIE, String(anioOk(a)), { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
+    (await cookies()).set(ANIO_COOKIE, String(int(a, INICIO.anio, 2100)), { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
     refresh();
   });
 }
@@ -90,13 +107,14 @@ export async function agregarPartida(anio: number, mes: number, tipo: Tipo, pers
     await mutate(
       `INSERT INTO fin.partidas (anio, mes, persona, tipo, nombre, estimado, real, orden)
        VALUES ($1,$2,$3,$4,$5,$6,$7, COALESCE((SELECT MAX(orden)+1 FROM fin.partidas WHERE anio=$1 AND mes=$2 AND tipo=$4),0))`,
-      [anioOk(anio), int(mes, 1, 12), personaOk(persona), tipo, n, numOk(estimado), numOk(real)],
+      [...mesOk(anio, mes), personaOk(persona), tipo, n, numOk(estimado), numOk(real)],
     );
   });
 }
 
 export async function editarPartida(rowId: number, campo: "nombre" | "estimado" | "real" | "persona" | "objetivo_id", valor: string | Num) {
   return run(async () => {
+    await filaActiva("partidas", rowId);
     await setField("partidas", rowId, campo, valor, {
       nombre: (v) => text(v) || "Sin nombre",
       estimado: numOk,
@@ -109,6 +127,7 @@ export async function editarPartida(rowId: number, campo: "nombre" | "estimado" 
 
 export async function borrarPartida(rowId: number) {
   return run(async () => {
+    await filaActiva("partidas", rowId);
     await mutate("DELETE FROM fin.partidas WHERE id=$1", [id(rowId)]);
   });
 }
@@ -116,7 +135,7 @@ export async function borrarPartida(rowId: number) {
 /** Aplica una plantilla al mes de su dueño (inicia el mes si hace falta). Nunca borra algo registrado. */
 export async function aplicarPlantilla(anio: number, mes: number, plantillaId: number) {
   return run(async () => {
-    await aplicarPlantillaAMes(anioOk(anio), int(mes, 1, 12), id(plantillaId));
+    await aplicarPlantillaAMes(...mesOk(anio, mes), id(plantillaId));
     refresh();
   });
 }
@@ -124,7 +143,7 @@ export async function aplicarPlantilla(anio: number, mes: number, plantillaId: n
 /** Inicia el mes con la plantilla por defecto en cada bolsillo que aún no lo tenga iniciado. */
 export async function iniciarMes(anio: number, mes: number) {
   return run(async () => {
-    await copiarPorDefecto(anioOk(anio), int(mes, 1, 12), false);
+    await copiarPorDefecto(...mesOk(anio, mes), false);
     refresh();
   });
 }
@@ -275,7 +294,7 @@ export async function agregarMovimiento(persona: Persona, fecha: string, categor
     const monto = numOk(cantidad);
     if (!c) throw new Error("Elige una categoría");
     if (monto == null || monto === 0) throw new Error("Escribe un monto");
-    if (!dateOk(fecha)) throw new Error("Elige una fecha");
+    if (!fechaActiva(dateOk(fecha))) throw new Error("Elige una fecha");
     await mutate(
       "INSERT INTO fin.movimientos (persona, fecha, categoria, cantidad, notas) VALUES ($1,$2,$3,$4,$5)",
       [personaOk(persona), fecha, c, monto, text(notas, 300) || null],
@@ -285,9 +304,10 @@ export async function agregarMovimiento(persona: Persona, fecha: string, categor
 
 export async function editarMovimiento(rowId: number, campo: "persona" | "fecha" | "categoria" | "cantidad" | "notas", valor: string | Num) {
   return run(async () => {
+    await filaActiva("movimientos", rowId);
     await setField("movimientos", rowId, campo, valor, {
       persona: personaOk,
-      fecha: (v) => dateOk(v) ?? (() => { throw new Error("Fecha requerida"); })(),
+      fecha: (v) => fechaActiva(dateOk(v)) ?? (() => { throw new Error("Fecha requerida"); })(),
       categoria: (v) => text(v, 80) || "Otros",
       cantidad: (v) => numOk(v) ?? 0,
       notas: (v) => text(v, 300) || null,
@@ -297,6 +317,7 @@ export async function editarMovimiento(rowId: number, campo: "persona" | "fecha"
 
 export async function borrarMovimiento(rowId: number) {
   return run(async () => {
+    await filaActiva("movimientos", rowId);
     await mutate("DELETE FROM fin.movimientos WHERE id=$1", [id(rowId)]);
   });
 }
@@ -333,6 +354,9 @@ export async function borrarProvision(rowId: number) {
 
 export async function guardarAporteProvision(provisionId: number, mes: number, real: Num) {
   return run(async () => {
+    const [pv] = await q<{ anio: number }>("SELECT anio FROM fin.provisiones WHERE id=$1", [id(provisionId)]);
+    if (!pv) throw new Error("Provisión no encontrada");
+    mesOk(pv.anio, mes);
     await mutate(
       `INSERT INTO fin.provision_aportes (provision_id, mes, real) VALUES ($1,$2,$3)
        ON CONFLICT (provision_id, mes) DO UPDATE SET real = EXCLUDED.real`,
@@ -345,7 +369,7 @@ export async function agregarUso(provisionId: number, cantidad: Num, fecha: stri
   return run(async () => {
     await mutate(
       "INSERT INTO fin.provision_usos (provision_id, cantidad, fecha, notas) VALUES ($1,$2,$3,$4)",
-      [id(provisionId), numOk(cantidad), dateOk(fecha), text(notas, 300) || null],
+      [id(provisionId), numOk(cantidad), fechaActiva(dateOk(fecha)), text(notas, 300) || null],
     );
   });
 }
@@ -353,7 +377,7 @@ export async function agregarUso(provisionId: number, cantidad: Num, fecha: stri
 export async function editarUso(rowId: number, campo: "provision_id" | "cantidad" | "fecha" | "notas", valor: string | Num) {
   return run(async () => {
     await setField("provision_usos", rowId, campo, valor, {
-      provision_id: id, cantidad: numOk, fecha: dateOk, notas: (v) => text(v, 300) || null,
+      provision_id: id, cantidad: numOk, fecha: (v) => fechaActiva(dateOk(v)), notas: (v) => text(v, 300) || null,
     });
   });
 }

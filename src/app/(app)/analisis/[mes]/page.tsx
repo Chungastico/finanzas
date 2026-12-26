@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { notFound, redirect } from "next/navigation";
 import BolsilloTabs from "@/components/BolsilloTabs";
 import { Bar, Delta, Donut, PlanVsReal, Swatch } from "@/components/charts";
+import MesFlecha from "@/components/MesFlecha";
 import MonthStrip from "@/components/MonthStrip";
 import Registrar from "@/components/Registrar";
 import RegistroMes from "@/components/RegistroMes";
@@ -10,13 +10,14 @@ import { gastoPorCategoria, porColocar, realDe, salidas, sinPresupuesto, tasaAho
 import { getMes, getObjetivos, getPlantillas } from "@/lib/data";
 import { asegurarMesActual } from "@/lib/meses";
 import { fechaCorta, money, pct, sum } from "@/lib/format";
-import { CAT_LABEL, MESES, SALIDAS, personaNombre, type Cat } from "@/lib/types";
+import { CAT_LABEL, MESES, SALIDAS, mesActivo, personaNombre, primerMes, type Cat } from "@/lib/types";
 import { getContexto } from "@/lib/vista";
 
 export default async function AnalisisMes({ params }: PageProps<"/analisis/[mes]">) {
   const mes = Number((await params).mes);
   if (!Number.isInteger(mes) || mes < 1 || mes > 12) notFound();
   const { vista, anio } = await getContexto();
+  if (!mesActivo(anio, mes)) redirect(`/analisis/${primerMes(anio)}`);
   const prevMes = mes === 1 ? 12 : mes - 1, prevAnio = mes === 1 ? anio - 1 : anio;
 
   await asegurarMesActual(anio, mes);
@@ -43,9 +44,9 @@ export default async function AnalisisMes({ params }: PageProps<"/analisis/[mes]
       <div className="page-head">
         <div>
           <h1 style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <Link className="icon-btn" aria-label="Mes anterior" href={`/analisis/${prevMes}`}><ChevronLeft size={20} /></Link>
+            <MesFlecha anio={anio} mes={mes} paso={-1} />
             {MESES[mes - 1]} {anio}
-            <Link className="icon-btn" aria-label="Mes siguiente" href={`/analisis/${mes === 12 ? 1 : mes + 1}`}><ChevronRight size={20} /></Link>
+            <MesFlecha anio={anio} mes={mes} paso={1} />
           </h1>
         </div>
         <div className="actions">
@@ -53,7 +54,7 @@ export default async function AnalisisMes({ params }: PageProps<"/analisis/[mes]
         </div>
       </div>
       <div className="toolbar">
-        <MonthStrip href="/analisis" mes={mes} anio={anio} />
+        <MonthStrip href={(m) => `/analisis/${m}`} mes={mes} anio={anio} />
         <BolsilloTabs vista={vista} />
       </div>
 
@@ -129,7 +130,7 @@ export default async function AnalisisMes({ params }: PageProps<"/analisis/[mes]
             <Donut totales={t} />
           </section>
 
-          <section className="card">
+          {mesActivo(prevAnio, prevMes) && <section className="card">
             <div className="card-head"><h2>vs. {MESES[prevMes - 1]}</h2></div>
             <table>
               <thead><tr><th>Categoría</th><th className="n">{MESES[prevMes - 1].slice(0, 3)}</th><th className="n">{MESES[mes - 1].slice(0, 3)}</th><th className="n">Cambio</th></tr></thead>
@@ -147,7 +148,7 @@ export default async function AnalisisMes({ params }: PageProps<"/analisis/[mes]
                 <tr><td>Usado total</td><td className="n">{money(salidas(tp, "r"))}</td><td className="n">{money(salidas(t, "r"))}</td><td /></tr>
               </tfoot>
             </table>
-          </section>
+          </section>}
 
         </div>
       </div>

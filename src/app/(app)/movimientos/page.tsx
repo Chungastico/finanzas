@@ -1,6 +1,7 @@
+import MonthStrip from "@/components/MonthStrip";
 import MovimientosView from "@/components/MovimientosView";
 import { getMovimientos } from "@/lib/data";
-import { MESES } from "@/lib/types";
+import { MESES, mesActivo, primerMes } from "@/lib/types";
 import { getContexto } from "@/lib/vista";
 import Link from "next/link";
 
@@ -8,7 +9,7 @@ export default async function Movimientos({ searchParams }: PageProps<"/movimien
   const { vista, anio } = await getContexto();
   const hoy = new Date();
   const m = Number((await searchParams).mes);
-  const mes = Number.isInteger(m) && m >= 1 && m <= 12 ? m : anio === hoy.getFullYear() ? hoy.getMonth() + 1 : 1;
+  const mes = Number.isInteger(m) && m >= 1 && m <= 12 && mesActivo(anio, m) ? m : anio === hoy.getFullYear() ? hoy.getMonth() + 1 : primerMes(anio);
   const d = await getMovimientos(anio, mes, vista);
 
   return (
@@ -19,11 +20,7 @@ export default async function Movimientos({ searchParams }: PageProps<"/movimien
         </div>
         <div className="actions"><Link className="btn" href={`/analisis/${mes}`}>Ver análisis</Link></div>
       </div>
-      <nav className="months" aria-label="Mes">
-        {MESES.map((n, i) => (
-          <Link key={n} href={`/movimientos?mes=${i + 1}`} className={mes === i + 1 ? "on" : ""}>{n.slice(0, 3)}</Link>
-        ))}
-      </nav>
+      <MonthStrip href={(m) => `/movimientos?mes=${m}`} mes={mes} anio={anio} />
       <MovimientosView anio={anio} mes={mes} vista={vista} {...d} />
     </div>
   );
