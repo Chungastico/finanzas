@@ -64,7 +64,7 @@ export default function ObjetivosView({ vista, objetivos, aportes, plan }: {
           <div className="l">Necesitas al mes</div><div className="v">{money(necesario)}</div>
         </div>
         <div className="kpi" style={{ ["--k" as string]: "var(--green)" }}>
-          <div className="l">Tu plan base aparta</div><div className="v">{money(planMensual)}</div>
+          <div className="l">Tus plantillas apartan</div><div className="v">{money(planMensual)}</div>
           <div className="s">ritmo real {money(ritmo)}/mes</div>
         </div>
         <div className={"kpi " + (brecha >= 0 ? "accent" : "black")}>
@@ -144,7 +144,7 @@ function GoalCard({ o, plan, aportes }: { o: Objetivo; plan: number; aportes: Ob
 
       <div className="stats">
         <div><small>Necesitas</small><b>{pr.necesario == null ? "—" : money(pr.necesario)}</b><span className="muted small">/mes</span></div>
-        <div><small>Plan base</small><b className={pr.necesario != null && plan < pr.necesario ? "neg" : ""}>{money(plan)}</b><span className="muted small">/mes</span></div>
+        <div><small>Plantilla</small><b className={pr.necesario != null && plan < pr.necesario ? "neg" : ""}>{money(plan)}</b><span className="muted small">/mes</span></div>
         <div><small>Ritmo real</small><b>{money(o.ritmo)}</b><span className="muted small">/mes</span></div>
       </div>
 
@@ -175,7 +175,7 @@ function GoalCard({ o, plan, aportes }: { o: Objetivo; plan: number; aportes: Ob
         </div>
         <div style={{ marginTop: 12 }}>
           <div className="muted small" style={{ fontWeight: 600, marginBottom: 4 }}>Aportes extra</div>
-          {aportes.length === 0 && <div className="muted small">Ninguno. Los ahorros vinculados en Presupuesto también suman.</div>}
+          {aportes.length === 0 && <div className="muted small">Ninguno. Los ahorros vinculados en Plantillas también suman.</div>}
           <div className="list">
             {aportes.map((a) => (
               <div className="row" key={a.id}>

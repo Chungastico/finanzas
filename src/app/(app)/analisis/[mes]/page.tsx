@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, ChevronRight, Pencil, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import BolsilloTabs from "@/components/BolsilloTabs";
 import { Bar, Delta, Donut, PlanVsReal, Swatch } from "@/components/charts";
 import MonthStrip from "@/components/MonthStrip";
+import Registrar from "@/components/Registrar";
+import RegistroMes from "@/components/RegistroMes";
 import { gastoPorCategoria, porColocar, realDe, salidas, sinPresupuesto, tasaAhorro, totalesMes } from "@/lib/calc";
-import { getMes } from "@/lib/data";
+import { getMes, getObjetivos, getPlantillas } from "@/lib/data";
+import { asegurarMesActual } from "@/lib/meses";
 import { fechaCorta, money, pct, sum } from "@/lib/format";
 import { CAT_LABEL, MESES, SALIDAS, personaNombre, type Cat } from "@/lib/types";
 import { getContexto } from "@/lib/vista";
@@ -15,13 +19,15 @@ export default async function AnalisisMes({ params }: PageProps<"/analisis/[mes]
   const { vista, anio } = await getContexto();
   const prevMes = mes === 1 ? 12 : mes - 1, prevAnio = mes === 1 ? anio - 1 : anio;
 
-  const [d, prev] = await Promise.all([getMes(anio, mes, vista), getMes(prevAnio, prevMes, vista)]);
+  await asegurarMesActual(anio, mes);
+  const [d, prev, plantillas, { objetivos }] = await Promise.all([
+    getMes(anio, mes, vista), getMes(prevAnio, prevMes, vista), getPlantillas(vista), getObjetivos(vista),
+  ]);
   const t = totalesMes(d.partidas, d.movimientos, d.provisiones, d.aportes);
   const tp = totalesMes(prev.partidas, prev.movimientos, prev.provisiones, prev.aportes);
   const gasto = gastoPorCategoria(d.movimientos);
   const gastado = t.gasto_fijo.r + t.gasto_variable.r + t.deuda.r;
   const gastadoPlan = t.gasto_fijo.e + t.gasto_variable.e + t.deuda.e;
-  const vacio = d.partidas.length === 0 && d.movimientos.length === 0;
 
   const variables = d.partidas
     .filter((p) => p.tipo === "gasto_variable")
@@ -43,18 +49,13 @@ export default async function AnalisisMes({ params }: PageProps<"/analisis/[mes]
           </h1>
         </div>
         <div className="actions">
-          <Link className="btn" href={`/presupuesto/${mes}`}><Pencil size={15} /> Editar presupuesto</Link>
-          <Link className="btn primary" href={`/movimientos?mes=${mes}`}><Plus size={15} /> Registrar gasto</Link>
+          <Registrar anio={anio} mes={mes} vista={vista} partidas={d.partidas} provisiones={d.provisiones} />
         </div>
       </div>
-      <MonthStrip href="/analisis" mes={mes} anio={anio} />
-
-      {vacio && (
-        <div className="card empty" style={{ marginBottom: 16 }}>
-          <h3>Este mes todavía no tiene presupuesto</h3>
-          <Link className="btn primary" href={`/presupuesto/${mes}`}>Ir al presupuesto de {MESES[mes - 1]}</Link>
-        </div>
-      )}
+      <div className="toolbar">
+        <MonthStrip href="/analisis" mes={mes} anio={anio} />
+        <BolsilloTabs vista={vista} />
+      </div>
 
       <div className="kpis">
         <div className="kpi" style={{ ["--k" as string]: "var(--c-ingreso)" }}>
@@ -77,6 +78,11 @@ export default async function AnalisisMes({ params }: PageProps<"/analisis/[mes]
           <div className="s">plan {money(porColocar(t, "e"))}</div>
         </div>
       </div>
+
+      <RegistroMes
+        key={`${anio}-${mes}-${vista}`} anio={anio} mes={mes} vista={vista} partidas={d.partidas} provisiones={d.provisiones}
+        aportesHogar={d.aportesHogar} iniciados={d.iniciados} plantillas={plantillas} objetivos={objetivos}
+      />
 
       <div className="grid cols-2">
         <div className="stack">

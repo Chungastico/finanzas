@@ -2,10 +2,10 @@ import Link from "next/link";
 import { AlertTriangle, ArrowRight, CheckCircle2, Plus, Target, TrendingUp } from "lucide-react";
 import { Bar, MonthlyChart, PlanVsReal } from "@/components/charts";
 import { ActionButton } from "@/components/fields";
-import { crearPlantilla } from "@/lib/actions";
-import { q } from "@/lib/db";
+import { crearPlantillasSugeridas } from "@/lib/actions";
 import { ESTADO_CHIP, ESTADO_TXT, gastoPorCategoria, porColocar, proyeccion, realDe, salidas, tasaAhorro, totalesDeResumen } from "@/lib/calc";
-import { getBolsillos, getMes, getObjetivos, getProvisiones, getResumen } from "@/lib/data";
+import { getBolsillos, getMes, getObjetivos, getPlantillas, getProvisiones, getResumen } from "@/lib/data";
+import { asegurarMesActual } from "@/lib/meses";
 import { money, pct, sum } from "@/lib/format";
 import { MESES, SALIDAS, personaNombre, type ResumenRow } from "@/lib/types";
 import { getContexto } from "@/lib/vista";
@@ -15,21 +15,23 @@ export default async function Dashboard() {
   const hoy = new Date();
   const mesActual = anio === hoy.getFullYear() ? hoy.getMonth() + 1 : anio < hoy.getFullYear() ? 12 : 1;
 
-  const [resumen, { objetivos }, { provisiones }, bolsillos, mes, resumenHogar, [base]] = await Promise.all([
+  await asegurarMesActual(anio, mesActual);
+
+  const [resumen, { objetivos }, { provisiones }, bolsillos, mes, resumenHogar, plantillas] = await Promise.all([
     getResumen(anio, vista),
     getObjetivos(vista),
     getProvisiones(anio, vista),
     getBolsillos(anio),
     getMes(anio, mesActual, vista),
     vista === "todos" ? getResumen(anio, "hogar") : Promise.resolve([] as ResumenRow[]),
-    q<{ n: number }>("SELECT count(*)::int AS n FROM fin.partidas WHERE anio=$1 AND mes=0", [anio]),
+    getPlantillas(),
   ]);
 
   const año = totalesDeResumen(resumen);
   const esteMes = totalesDeResumen(resumen, mesActual);
   const balance = año.ingreso.r - salidas(año, "r");
   const hayDatos = resumen.some((r) => r.estimado || r.real) || objetivos.length > 0;
-  const planVacio = base.n === 0;
+  const planVacio = plantillas.length === 0;
 
   // Fondo hogar: lo que sobra cada mes (aportes − todo lo usado) se acumula como saldo libre
   const rh = vista === "hogar" ? resumen : resumenHogar;
@@ -76,16 +78,16 @@ export default async function Dashboard() {
             <div className="step">
               <span className="n">1</span>
               <span>
-                <b>Crea la estructura</b>
+                <b>Crea tus plantillas</b>
                 {planVacio ? (
                   <span style={{ display: "block", marginTop: 8 }}>
-                    <ActionButton className="btn primary sm" ok="Estructura creada" action={crearPlantilla.bind(null, anio)}><Plus size={14} /> Crear estructura sugerida</ActionButton>
+                    <ActionButton className="btn primary sm" ok="Plantillas creadas" action={crearPlantillasSugeridas}><Plus size={14} /> Crear plantillas sugeridas</ActionButton>
                   </span>
                 ) : <span className="chip green" style={{ marginTop: 8 }}>Lista</span>}
               </span>
             </div>
-            <Link className="step" href="/presupuesto/base"><span className="n">2</span><span><b>Pon montos al plan base</b></span></Link>
-            <Link className="step" href={`/presupuesto/${mesActual}`}><span className="n">3</span><span><b>Aplica el plan al mes</b></span></Link>
+            <Link className="step" href="/plantillas"><span className="n">2</span><span><b>Pon montos a tus plantillas</b></span></Link>
+            <Link className="step" href={`/analisis/${mesActual}`}><span className="n">3</span><span><b>Registra tu mes</b></span></Link>
           </div>
         </div>
       )}
@@ -234,7 +236,7 @@ export default async function Dashboard() {
           <section className="card">
             <div className="card-head">
               <h2>Provisiones</h2>
-              <span className="right"><Link className="btn sm" href="/presupuesto">Abrir</Link></span>
+              <span className="right"><Link className="btn sm" href="/plantillas">Abrir</Link></span>
             </div>
             <div className="goal amounts" style={{ display: "flex", alignItems: "baseline", gap: 6, marginBottom: 8 }}>
               <strong style={{ fontSize: 22 }}>{money(provAcum)}</strong><span className="muted">de {money(provMeta)} al año</span>

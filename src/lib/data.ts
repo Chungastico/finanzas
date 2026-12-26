@@ -2,7 +2,7 @@ import "server-only";
 import { q } from "./db";
 import { personaParam } from "./vista";
 import type {
-  AporteHogar, Movimiento, Objetivo, ObjetivoAporte, Partida, Provision, ProvisionMes, ProvisionUso, ResumenRow, Vista,
+  AporteHogar, Movimiento, Objetivo, ObjetivoAporte, Partida, Persona, Plantilla, MesIniciado, Provision, ProvisionMes, ProvisionUso, ResumenRow, Vista,
 } from "./types";
 
 const P = (col: string, n: number) => `($${n}::text IS NULL OR ${col} = $${n})`;
@@ -11,28 +11,26 @@ const sinAportesEnTodos = (n: number) => `NOT ($${n}::text IS NULL AND tipo = 'a
 
 export async function getAnios() {
   const rows = await q<{ anio: number }>(
-    `SELECT anio FROM fin.partidas UNION SELECT anio FROM fin.provisiones
+    `SELECT anio FROM fin.partidas WHERE mes > 0 UNION SELECT anio FROM fin.provisiones
      UNION SELECT EXTRACT(YEAR FROM fecha)::int FROM fin.movimientos ORDER BY 1`,
   );
   return rows.map((r) => r.anio);
 }
 
-/** Todo lo necesario para un mes (mes 0 = plan base). */
+/** Todo lo necesario para un mes. */
 export async function getMes(anio: number, mes: number, vista: Vista) {
   const p = personaParam(vista);
-  const [partidas, movimientos, provisiones, aportes] = await Promise.all([
+  const [partidas, movimientos, provisiones, aportesHogar, iniciados] = await Promise.all([
     q<Partida>(
       `SELECT * FROM fin.partidas WHERE anio=$1 AND mes=$2 AND ${P("persona", 3)} AND ${sinAportesEnTodos(3)} ORDER BY orden, id`,
       [anio, mes, p],
     ),
-    mes === 0
-      ? Promise.resolve([] as Movimiento[])
-      : q<Movimiento>(
-          `SELECT * FROM fin.movimientos
-            WHERE fecha >= make_date($1,$2,1) AND fecha < make_date($1,$2,1) + interval '1 month' AND ${P("persona", 3)}
-            ORDER BY fecha DESC, id DESC`,
-          [anio, mes, p],
-        ),
+    q<Movimiento>(
+      `SELECT * FROM fin.movimientos
+        WHERE fecha >= make_date($1,$2,1) AND fecha < make_date($1,$2,1) + interval '1 month' AND ${P("persona", 3)}
+        ORDER BY fecha DESC, id DESC`,
+      [anio, mes, p],
+    ),
     q<ProvisionMes>(
       `SELECT pv.id, pv.persona, pv.nombre, CEIL((pv.meta_anual - pv.monto_inicial) / 12.0)::float AS estimado, a.real,
               pv.meta_anual, pv.monto_inicial,
@@ -43,16 +41,16 @@ export async function getMes(anio: number, mes: number, vista: Vista) {
         WHERE pv.anio = $1 AND ${P("pv.persona", 3)} ORDER BY pv.orden, pv.id`,
       [anio, mes, p],
     ),
-    // En la vista Hogar, los aportes de Gabriel y Mel son sus ingresos
-    vista === "hogar"
-      ? q<AporteHogar>(
-          `SELECT persona, nombre, estimado, real FROM fin.partidas
-            WHERE anio=$1 AND mes=$2 AND tipo='aporte' ORDER BY persona, orden, id`,
-          [anio, mes],
-        )
-      : Promise.resolve([] as AporteHogar[]),
+    q<AporteHogar>(
+      `SELECT id, persona, nombre, estimado, real FROM fin.partidas
+        WHERE anio=$1 AND mes=$2 AND tipo='aporte' ORDER BY persona, orden, id`,
+      [anio, mes],
+    ),
+    q<MesIniciado>("SELECT persona, plantilla_id FROM fin.meses WHERE anio=$1 AND mes=$2", [anio, mes]),
   ]);
-  return { partidas, movimientos, provisiones, aportes };
+  // Solo en la vista Hogar los aportes de Gabriel y Mel cuentan como ingresos
+  const aportes = vista === "hogar" ? aportesHogar : [];
+  return { partidas, movimientos, provisiones, aportes, aportesHogar, iniciados };
 }
 
 /** Plan vs real por mes y categoría (hoja "Resumen anual"). */
@@ -129,11 +127,14 @@ export async function getMovimientos(anio: number, mes: number, vista: Vista) {
         ORDER BY fecha DESC, id DESC`,
       [anio, mes, p],
     ),
-    // Categorías sugeridas: gastos variables del mes y del plan base
+    // Categorías sugeridas: gastos variables del mes y de las plantillas por defecto
     q<{ nombre: string; persona: string; estimado: number | null }>(
-      `SELECT DISTINCT ON (nombre, persona) nombre, persona, estimado FROM fin.partidas
-        WHERE anio=$1 AND mes IN (0,$2) AND tipo='gasto_variable' AND ${P("persona", 3)}
-        ORDER BY nombre, persona, mes DESC`,
+      `SELECT DISTINCT ON (nombre, persona) nombre, persona, estimado FROM (
+         SELECT nombre, persona, estimado, 1 AS prio FROM fin.partidas WHERE anio=$1 AND mes=$2 AND tipo='gasto_variable'
+         UNION ALL
+         SELECT x.nombre, pl.persona, NULL, 2 FROM fin.plantilla_partidas x JOIN fin.plantillas pl ON pl.id=x.plantilla_id
+          WHERE pl.es_default AND x.tipo='gasto_variable'
+       ) c WHERE ${P("persona", 3)} ORDER BY nombre, persona, prio`,
       [anio, mes, p],
     ),
   ]);
@@ -188,12 +189,45 @@ export async function getObjetivos(vista: Vista) {
   return { objetivos, aportes };
 }
 
-/** Monto mensual que el plan base dirige a cada objetivo (partidas vinculadas). */
-export async function getPlanPorObjetivo(anio: number) {
+/** Monto mensual que las plantillas por defecto dirigen a cada objetivo. */
+export async function getPlanPorObjetivo() {
   const rows = await q<{ objetivo_id: number; mensual: number }>(
-    `SELECT objetivo_id, SUM(estimado)::float AS mensual FROM fin.partidas
-      WHERE anio=$1 AND mes=0 AND objetivo_id IS NOT NULL GROUP BY objetivo_id`,
-    [anio],
+    `SELECT x.objetivo_id, SUM(x.estimado)::float AS mensual
+       FROM fin.plantilla_partidas x JOIN fin.plantillas pl ON pl.id=x.plantilla_id
+      WHERE pl.es_default AND x.objetivo_id IS NOT NULL GROUP BY x.objetivo_id`,
   );
   return Object.fromEntries(rows.map((r) => [r.objetivo_id, r.mensual])) as Record<number, number>;
+}
+
+export async function getPlantillas(vista: Vista = "todos") {
+  return q<Plantilla>(
+    `SELECT pl.id, pl.persona, pl.nombre, pl.es_default,
+            (SELECT count(*) FROM fin.plantilla_partidas x WHERE x.plantilla_id=pl.id)::int AS partidas
+       FROM fin.plantillas pl WHERE ${P("pl.persona", 1)} ORDER BY pl.es_default DESC, pl.nombre`,
+    [personaParam(vista)],
+  );
+}
+
+/** Partidas de una plantilla con la misma forma que las de un mes, para reutilizar los cálculos. */
+export async function getPlantillaPartidas(plantillaId: number) {
+  return q<Partida>(
+    `SELECT x.id, 0 AS anio, 0 AS mes, pl.persona, x.tipo, x.nombre, x.estimado, NULL::numeric AS real, x.objetivo_id, x.orden
+       FROM fin.plantilla_partidas x JOIN fin.plantillas pl ON pl.id=x.plantilla_id
+      WHERE pl.id=$1 ORDER BY x.orden, x.id`,
+    [plantillaId],
+  );
+}
+
+/** Lo que Gabriel y Mel aportan al Hogar según sus plantillas por defecto. */
+export async function getAportesPlantilla() {
+  return q<AporteHogar>(
+    `SELECT x.id, pl.persona, x.nombre, x.estimado, NULL::numeric AS real
+       FROM fin.plantilla_partidas x JOIN fin.plantillas pl ON pl.id=x.plantilla_id
+      WHERE pl.es_default AND x.tipo='aporte' ORDER BY pl.persona, x.orden, x.id`,
+  );
+}
+
+export async function getProvisionesPlan(anio: number, persona: Persona): Promise<ProvisionMes[]> {
+  const { provisiones } = await getProvisiones(anio, persona);
+  return provisiones.map((p) => ({ ...p, estimado: p.contribucion, real: null }));
 }

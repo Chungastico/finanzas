@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { refresh } from "next/cache";
 import { pool, q } from "./db";
+import { aplicarPlantillaAMes, copiarPorDefecto } from "./meses";
 import { ANIO_COOKIE, VISTA_COOKIE } from "./vista";
 import type { Persona, Tipo, Vista } from "./types";
 
@@ -47,6 +48,7 @@ async function run<T>(fn: () => Promise<T>): Promise<T | { error: string }> {
     return await fn();
   } catch (e) {
     console.error(e);
+    if ((e as { code?: string })?.code === "23505") return { error: "Ya existe una con ese nombre" };
     return { error: e instanceof Error ? e.message : "Error inesperado" };
   }
 }
@@ -78,17 +80,17 @@ export async function setAnio(a: number) {
   });
 }
 
-// ---------- partidas (presupuesto) ----------
-export async function agregarPartida(anio: number, mes: number, tipo: Tipo, persona: Persona, nombre: string, estimado: Num) {
+// ---------- partidas (registro del mes) ----------
+export async function agregarPartida(anio: number, mes: number, tipo: Tipo, persona: Persona, nombre: string, estimado: Num, real: Num = null) {
   return run(async () => {
     if (!TIPOS.includes(tipo)) throw new Error("Tipo inválido");
     const n = text(nombre);
     if (!n) throw new Error("Escribe un nombre");
     if (tipo === "aporte" && persona === "hogar") throw new Error("El aporte al hogar es de Gabriel o de Mel");
     await mutate(
-      `INSERT INTO fin.partidas (anio, mes, persona, tipo, nombre, estimado, orden)
-       VALUES ($1,$2,$3,$4,$5,$6, COALESCE((SELECT MAX(orden)+1 FROM fin.partidas WHERE anio=$1 AND mes=$2 AND tipo=$4),0))`,
-      [anioOk(anio), int(mes, 0, 12), personaOk(persona), tipo, n, numOk(estimado)],
+      `INSERT INTO fin.partidas (anio, mes, persona, tipo, nombre, estimado, real, orden)
+       VALUES ($1,$2,$3,$4,$5,$6,$7, COALESCE((SELECT MAX(orden)+1 FROM fin.partidas WHERE anio=$1 AND mes=$2 AND tipo=$4),0))`,
+      [anioOk(anio), int(mes, 1, 12), personaOk(persona), tipo, n, numOk(estimado), numOk(real)],
     );
   });
 }
@@ -111,27 +113,65 @@ export async function borrarPartida(rowId: number) {
   });
 }
 
-/** Copia el plan base al mes: actualiza estimados con el mismo nombre/persona y agrega los que falten. */
-export async function aplicarPlanBase(anio: number, mes: number) {
+/** Aplica una plantilla al mes de su dueño (inicia el mes si hace falta). Nunca borra algo registrado. */
+export async function aplicarPlantilla(anio: number, mes: number, plantillaId: number) {
   return run(async () => {
-    const a = anioOk(anio), m = int(mes, 1, 12);
+    await aplicarPlantillaAMes(anioOk(anio), int(mes, 1, 12), id(plantillaId));
+    refresh();
+  });
+}
+
+/** Inicia el mes con la plantilla por defecto en cada bolsillo que aún no lo tenga iniciado. */
+export async function iniciarMes(anio: number, mes: number) {
+  return run(async () => {
+    await copiarPorDefecto(anioOk(anio), int(mes, 1, 12), false);
+    refresh();
+  });
+}
+
+// ---------- plantillas ----------
+/** Crea una plantilla vacía o como copia de otra del mismo bolsillo. La primera queda por defecto. */
+export async function crearPlantilla(persona: Persona, nombre: string, copiarDe: Num) {
+  return run(async () => {
+    const p = personaOk(persona), n = text(nombre, 60);
+    if (!n) throw new Error("Ponle nombre a la plantilla");
+    const origen = copiarDe == null ? null : id(copiarDe);
+    // Un solo statement: si algo falla no queda una plantilla a medias
+    const [nueva] = await q<{ id: number }>(
+      `WITH pl AS (
+         INSERT INTO fin.plantillas (persona, nombre, es_default)
+         VALUES ($1, $2, NOT EXISTS (SELECT 1 FROM fin.plantillas WHERE persona=$1)) RETURNING id
+       ), copia AS (
+         INSERT INTO fin.plantilla_partidas (plantilla_id, tipo, nombre, estimado, objetivo_id, orden)
+         SELECT pl.id, x.tipo, x.nombre, x.estimado, x.objetivo_id, x.orden
+           FROM pl, fin.plantilla_partidas x JOIN fin.plantillas o ON o.id=x.plantilla_id
+          WHERE x.plantilla_id=$3::int AND o.persona=$1
+       ) SELECT id FROM pl`,
+      [p, n, origen],
+    );
+    refresh();
+    return { id: nueva.id };
+  });
+}
+
+export async function renombrarPlantilla(plantillaId: number, nombre: string) {
+  return run(async () => {
+    const n = text(nombre, 60);
+    if (!n) throw new Error("Ponle nombre a la plantilla");
+    await mutate("UPDATE fin.plantillas SET nombre=$2 WHERE id=$1", [id(plantillaId), n]);
+  });
+}
+
+export async function hacerPorDefecto(plantillaId: number) {
+  return run(async () => {
+    const pid = id(plantillaId);
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
       await client.query(
-        `UPDATE fin.partidas x SET estimado = b.estimado, objetivo_id = COALESCE(x.objetivo_id, b.objetivo_id)
-           FROM fin.partidas b
-          WHERE x.anio=$1 AND x.mes=$2 AND b.anio=$1 AND b.mes=0
-            AND x.tipo=b.tipo AND x.persona=b.persona AND x.nombre=b.nombre`,
-        [a, m],
+        "UPDATE fin.plantillas SET es_default=false WHERE es_default AND persona=(SELECT persona FROM fin.plantillas WHERE id=$1)", [pid],
       );
-      await client.query(
-        `INSERT INTO fin.partidas (anio, mes, persona, tipo, nombre, estimado, objetivo_id, orden)
-         SELECT $1, $2, b.persona, b.tipo, b.nombre, b.estimado, b.objetivo_id, b.orden FROM fin.partidas b
-          WHERE b.anio=$1 AND b.mes=0 AND NOT EXISTS (
-            SELECT 1 FROM fin.partidas x WHERE x.anio=$1 AND x.mes=$2 AND x.tipo=b.tipo AND x.persona=b.persona AND x.nombre=b.nombre)`,
-        [a, m],
-      );
+      await client.query("UPDATE fin.plantillas SET es_default=true WHERE id=$1", [pid]);
       await client.query("COMMIT");
     } catch (e) {
       await client.query("ROLLBACK");
@@ -143,29 +183,59 @@ export async function aplicarPlanBase(anio: number, mes: number) {
   });
 }
 
-/** Copia el plan base (y provisiones) de otro año al año indicado, si está vacío. */
-export async function copiarPlanDeAnio(desde: number, hacia: number) {
+export async function borrarPlantilla(plantillaId: number) {
   return run(async () => {
-    const d = anioOk(desde), h = anioOk(hacia);
-    const [{ n }] = await q<{ n: number }>("SELECT count(*)::int AS n FROM fin.partidas WHERE anio=$1 AND mes=0", [h]);
-    if (n > 0) throw new Error("El plan base de ese año ya tiene datos");
-    await q(
-      `INSERT INTO fin.partidas (anio, mes, persona, tipo, nombre, estimado, objetivo_id, orden)
-       SELECT $2, 0, persona, tipo, nombre, estimado, objetivo_id, orden FROM fin.partidas WHERE anio=$1 AND mes=0`,
-      [d, h],
-    );
-    await q(
-      `INSERT INTO fin.provisiones (anio, persona, nombre, meta_anual, monto_inicial, orden)
-       SELECT $2, persona, nombre, meta_anual, 0, orden FROM fin.provisiones WHERE anio=$1
-         AND NOT EXISTS (SELECT 1 FROM fin.provisiones WHERE anio=$2)`,
-      [d, h],
-    );
+    const r = await q("DELETE FROM fin.plantillas WHERE id=$1 AND NOT es_default RETURNING id", [id(plantillaId)]);
+    if (r.length === 0) throw new Error("La plantilla por defecto no se puede eliminar");
     refresh();
   });
 }
 
-/** Estructura sugerida del plan base: finanzas individuales de Gabriel y Mel + fondo del Hogar. */
-const PLANTILLA: [Persona, Tipo, string][] = [
+export async function agregarPlantillaPartida(plantillaId: number, tipo: Tipo, nombre: string, estimado: Num) {
+  return run(async () => {
+    const n = text(nombre);
+    if (!n) throw new Error("Escribe un nombre");
+    const [pl] = await q<{ persona: Persona }>("SELECT persona FROM fin.plantillas WHERE id=$1", [id(plantillaId)]);
+    if (!pl) throw new Error("Plantilla no encontrada");
+    if (tipo === "aporte" && pl.persona === "hogar") throw new Error("El aporte al hogar es de Gabriel o de Mel");
+    await mutate(
+      `INSERT INTO fin.plantilla_partidas (plantilla_id, tipo, nombre, estimado, orden)
+       VALUES ($1,$2,$3,$4, COALESCE((SELECT MAX(orden)+1 FROM fin.plantilla_partidas WHERE plantilla_id=$1),0))`,
+      [plantillaId, oneOf(tipo, TIPOS), n, numOk(estimado)],
+    );
+  });
+}
+
+export async function editarPlantillaPartida(rowId: number, campo: "nombre" | "estimado" | "objetivo_id", valor: string | Num) {
+  return run(async () => {
+    await setField("plantilla_partidas", rowId, campo, valor, {
+      nombre: (v) => text(v) || "Sin nombre",
+      estimado: numOk,
+      objetivo_id: (v) => (v === "" || v == null ? null : id(v)),
+    });
+  });
+}
+
+export async function borrarPlantillaPartida(rowId: number) {
+  return run(async () => {
+    await mutate("DELETE FROM fin.plantilla_partidas WHERE id=$1", [id(rowId)]);
+  });
+}
+
+/** Copia las provisiones de un año a otro que aún no tenga (empiezan en cero). */
+export async function copiarProvisiones(desde: number, hacia: number, persona: Persona) {
+  return run(async () => {
+    await mutate(
+      `INSERT INTO fin.provisiones (anio, persona, nombre, meta_anual, monto_inicial, orden)
+       SELECT $2, persona, nombre, meta_anual, 0, orden FROM fin.provisiones WHERE anio=$1 AND persona=$3
+         AND NOT EXISTS (SELECT 1 FROM fin.provisiones WHERE anio=$2 AND persona=$3)`,
+      [anioOk(desde), anioOk(hacia), personaOk(persona)],
+    );
+  });
+}
+
+/** Estructura sugerida de las plantillas: finanzas individuales de Gabriel y Mel + fondo del Hogar. */
+const SUGERIDA: [Persona, Tipo, string][] = [
   ...(["gabriel", "mel"] as const).flatMap((p): [Persona, Tipo, string][] => [
     [p, "ingreso", "Salario"],
     [p, "aporte", "Aporte al hogar"],
@@ -180,15 +250,20 @@ const PLANTILLA: [Persona, Tipo, string][] = [
   ["hogar", "gasto_variable", "Salidas juntos"],
 ];
 
-export async function crearPlantilla(anio: number) {
+/** Crea "Mes normal" con la estructura sugerida en cada bolsillo que no tenga plantillas. */
+export async function crearPlantillasSugeridas() {
   return run(async () => {
-    const a = anioOk(anio);
-    const [{ n }] = await q<{ n: number }>("SELECT count(*)::int AS n FROM fin.partidas WHERE anio=$1 AND mes=0", [a]);
-    if (n > 0) throw new Error("El plan base ya tiene datos");
-    const vals = PLANTILLA.map((_, i) => `($1, 0, $${i * 3 + 2}, $${i * 3 + 3}, $${i * 3 + 4}, ${i})`).join(",");
     await mutate(
-      `INSERT INTO fin.partidas (anio, mes, persona, tipo, nombre, orden) VALUES ${vals}`,
-      [a, ...PLANTILLA.flat()],
+      `WITH pl AS (
+         INSERT INTO fin.plantillas (persona, nombre, es_default)
+         SELECT p, 'Mes normal', true FROM unnest($1::text[]) p
+          WHERE NOT EXISTS (SELECT 1 FROM fin.plantillas x WHERE x.persona=p) RETURNING id, persona
+       )
+       INSERT INTO fin.plantilla_partidas (plantilla_id, tipo, nombre, orden)
+       SELECT pl.id, s.tipo, s.nombre, s.orden
+         FROM unnest($2::text[], $3::text[], $4::text[]) WITH ORDINALITY s(persona, tipo, nombre, orden)
+         JOIN pl ON pl.persona=s.persona`,
+      [PERSONAS, SUGERIDA.map((x) => x[0]), SUGERIDA.map((x) => x[1]), SUGERIDA.map((x) => x[2])],
     );
   });
 }
@@ -355,32 +430,38 @@ export async function aportarObjetivo(objetivoId: number, monto: Num, fecha: str
 }
 
 /**
- * Crea una meta (objetivo) desde un ahorro o una deuda del presupuesto y la vincula
- * a esa partida y a las del mismo nombre y dueño en el año, para que su avance suba solo.
+ * Crea una meta (objetivo) desde un ahorro o una deuda —de un mes o de una plantilla— y la vincula a todo
+ * lo que tenga ese nombre y dueño y no esté vinculado: las plantillas y los meses de ese año.
  */
-export async function crearMetaParaPartida(partidaId: number, montoMeta: Num, fechaMeta: string) {
+export async function crearMetaParaPartida(origen: "mes" | "plantilla", rowId: number, anio: number, montoMeta: Num, fechaMeta: string) {
   return run(async () => {
     const meta = numOk(montoMeta);
     if (!meta || meta <= 0) throw new Error("Define cuánto quieres juntar");
     const fecha = dateOk(fechaMeta);
     if (!fecha) throw new Error("Elige para cuándo");
-    const [p] = await q<{ anio: number; persona: Persona; tipo: Tipo; nombre: string }>(
-      "SELECT anio, persona, tipo, nombre FROM fin.partidas WHERE id=$1", [id(partidaId)],
+    const [p] = await q<{ persona: Persona; tipo: Tipo; nombre: string }>(
+      oneOf(origen, ["mes", "plantilla"] as const) === "mes"
+        ? "SELECT persona, tipo, nombre FROM fin.partidas WHERE id=$1"
+        : `SELECT pl.persona, x.tipo, x.nombre FROM fin.plantilla_partidas x
+             JOIN fin.plantillas pl ON pl.id=x.plantilla_id WHERE x.id=$1`,
+      [id(rowId)],
     );
     if (!p) throw new Error("Partida no encontrada");
     if (p.tipo !== "ahorro" && p.tipo !== "deuda") throw new Error("Solo ahorros y deudas pueden tener meta");
     const meses = (Number(fecha.slice(0, 4)) - new Date().getFullYear()) * 12 + (Number(fecha.slice(5, 7)) - (new Date().getMonth() + 1));
     const horizonte = meses <= 12 ? "corto" : meses <= 36 ? "mediano" : "largo";
-    const [o] = await q<{ id: number }>(
-      `INSERT INTO fin.objetivos (persona, nombre, categoria, horizonte, monto_meta, fecha_meta)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [p.persona, p.nombre, p.tipo === "deuda" ? "deuda" : "ahorro", horizonte, meta, fecha],
+    await mutate(
+      `WITH o AS (
+         INSERT INTO fin.objetivos (persona, nombre, categoria, horizonte, monto_meta, fecha_meta)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id
+       ), enPlantillas AS (
+         UPDATE fin.plantilla_partidas x SET objetivo_id=o.id FROM o, fin.plantillas pl
+          WHERE pl.id=x.plantilla_id AND pl.persona=$1 AND x.tipo=$3 AND x.nombre=$2 AND x.objetivo_id IS NULL
+       )
+       UPDATE fin.partidas x SET objetivo_id=o.id FROM o
+        WHERE x.anio=$7 AND x.mes>0 AND x.persona=$1 AND x.tipo=$3 AND x.nombre=$2 AND x.objetivo_id IS NULL`,
+      [p.persona, p.nombre, p.tipo, horizonte, meta, fecha, anioOk(anio)],
     );
-    await q(
-      "UPDATE fin.partidas SET objetivo_id=$1 WHERE anio=$2 AND persona=$3 AND tipo=$4 AND nombre=$5",
-      [o.id, p.anio, p.persona, p.tipo, p.nombre],
-    );
-    refresh();
   });
 }
 

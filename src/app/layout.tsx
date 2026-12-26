@@ -8,7 +8,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
   title: "Finanzas",
-  description: "Presupuesto del hogar: plan base, análisis mensual, provisiones y objetivos",
+  description: "Presupuesto del hogar: plantillas, análisis mensual, provisiones y objetivos",
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {

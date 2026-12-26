@@ -45,6 +45,10 @@ export type Partida = {
   id: number; anio: number; mes: number; persona: Persona; tipo: Tipo; nombre: string;
   estimado: number | null; real: number | null; objetivo_id: number | null; orden: number;
 };
+/** Un mes modelo de un bolsillo. La plantilla por defecto se copia sola al empezar cada mes. */
+export type Plantilla = { id: number; persona: Persona; nombre: string; es_default: boolean; partidas: number };
+/** Mes ya iniciado para un bolsillo (plantilla_id null = sin plantilla conocida). */
+export type MesIniciado = { persona: Persona; plantilla_id: number | null };
 export type Movimiento = {
   id: number; persona: Persona; fecha: string; categoria: string; cantidad: number; notas: string | null;
 };
@@ -75,4 +79,4 @@ export type Totales = Record<Cat, { e: number; r: number }>;
 export type ResumenRow = { mes: number; tipo: Cat; estimado: number; real: number };
 
 /** Aporte de una persona al Hogar en un mes (se muestra como ingreso del Hogar). */
-export type AporteHogar = { persona: Persona; nombre: string; estimado: number | null; real: number | null };
+export type AporteHogar = { id: number; persona: Persona; nombre: string; estimado: number | null; real: number | null };

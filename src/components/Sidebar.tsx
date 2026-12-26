@@ -13,8 +13,8 @@ import ThemeToggle from "./ThemeToggle";
 const NAV = [
   { href: "/", t: "Dashboard", Icon: LayoutDashboard },
   { href: "/analisis", t: "Análisis mensual", Icon: BarChart3 },
-  { href: "/presupuesto", t: "Presupuesto", Icon: ClipboardList },
   { href: "/movimientos", t: "Movimientos", Icon: ReceiptText },
+  { href: "/plantillas", t: "Plantillas", Icon: ClipboardList },
   { href: "/objetivos", t: "Objetivos", Icon: Target },
 ];
 

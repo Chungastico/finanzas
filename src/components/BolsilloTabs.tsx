@@ -31,13 +31,3 @@ export default function BolsilloTabs({ vista }: { vista: Vista }) {
     </div>
   );
 }
-
-/** Abre el presupuesto de un bolsillo desde la vista Resumen. */
-export function EditarBolsillo({ vista, children }: { vista: Vista; children: React.ReactNode }) {
-  const [pending, start] = useTransition();
-  return (
-    <button className="btn primary sm" disabled={pending} onClick={() => start(async () => { await setVista(vista); })}>
-      {children}
-    </button>
-  );
-}
