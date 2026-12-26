@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, CheckCircle2, Plus, Target, TrendingUp } from "lucide-react";
 import { Bar, MonthlyChart, PlanVsReal } from "@/components/charts";
+import CuentaHogar from "@/components/CuentaHogar";
 import { ActionButton } from "@/components/fields";
 import { crearPlantillasSugeridas } from "@/lib/actions";
 import { ESTADO_CHIP, ESTADO_TXT, gastoPorCategoria, porColocar, proyeccion, realDe, salidas, tasaAhorro, totalesDeResumen } from "@/lib/calc";
 import { getBolsillos, getMes, getObjetivos, getPlantillas, getProvisiones, getResumen } from "@/lib/data";
+import { getCuentaHogar } from "@/lib/cuenta";
 import { asegurarMesActual } from "@/lib/meses";
 import { money, pct, sum } from "@/lib/format";
 import { MESES, SALIDAS, mesActivo, personaNombre, primerMes, type ResumenRow } from "@/lib/types";
@@ -17,7 +19,7 @@ export default async function Dashboard() {
 
   await asegurarMesActual(anio, mesActual);
 
-  const [resumen, { objetivos }, { provisiones }, bolsillos, mes, resumenHogar, plantillas] = await Promise.all([
+  const [resumen, { objetivos }, { provisiones }, bolsillos, mes, resumenHogar, plantillas, cuenta] = await Promise.all([
     getResumen(anio, vista),
     getObjetivos(vista),
     getProvisiones(anio, vista),
@@ -25,6 +27,7 @@ export default async function Dashboard() {
     getMes(anio, mesActual, vista),
     vista === "todos" ? getResumen(anio, "hogar") : Promise.resolve([] as ResumenRow[]),
     getPlantillas(),
+    vista === "todos" || vista === "hogar" ? getCuentaHogar() : null,
   ]);
 
   const año = totalesDeResumen(resumen);
@@ -33,12 +36,7 @@ export default async function Dashboard() {
   const hayDatos = resumen.some((r) => r.estimado || r.real) || objetivos.length > 0;
   const planVacio = plantillas.length === 0;
 
-  // Fondo hogar: lo que sobra cada mes (aportes − todo lo usado) se acumula como saldo libre
   const rh = vista === "hogar" ? resumen : resumenHogar;
-  const saldoHogar = sum(Array.from({ length: mesActual }, (_, i) => i + 1), (m) => {
-    const t = totalesDeResumen(rh, m);
-    return t.ingreso.r - salidas(t, "r");
-  });
   const aportesAño = totalesDeResumen(rh).ingreso;
 
   const chart = MESES.map((m, i) => ({
@@ -96,7 +94,7 @@ export default async function Dashboard() {
         <div className="kpi black">
           <div className="l">Balance real del año</div>
           <div className={"v"} style={{ color: balance < 0 ? "#ff8a80" : undefined }}>{money(balance)}</div>
-          <div className="s">{money(año.ingreso.r)} ingresos − {money(salidas(año, "r"))} usados</div>
+          <div className="s">{money(año.ingreso.r)} ingresos − {money(salidas(año, "r"))} usados o apartados</div>
         </div>
         <div className="kpi accent">
           <div className="l">Por colocar · {MESES[mesActual - 1]}</div>
@@ -185,21 +183,18 @@ export default async function Dashboard() {
             )}
           </section>
 
-          {(vista === "todos" || vista === "hogar") && (
+          {cuenta && (
             <section className="card">
-              <div className="card-head"><h2>Fondo hogar</h2></div>
-              <div className="goal amounts" style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-                <strong style={{ fontSize: 26 }} className={saldoHogar < 0 ? "neg" : ""}>{money(saldoHogar)}</strong>
-                <span className="muted small">a {MESES[mesActual - 1].toLowerCase()}</span>
-              </div>
-              <div className="list">
+              <div className="card-head"><h2>Cuenta del hogar</h2></div>
+              <CuentaHogar cuenta={cuenta} />
+              <div className="list cuenta-aportes">
                 {bolsillos.filter((b) => b.persona !== "hogar").map((b) => (
                   <div className="row" key={b.persona}>
                     <span className={`dot ${b.persona}`} /> Aportado por {personaNombre(b.persona)}
                     <span className="amt">{money(b.aportes)}</span>
                   </div>
                 ))}
-                <div className="row"><b>Aportes del año</b><span className="amt">{money(aportesAño.r)} <span className="muted small">/ {money(aportesAño.e)}</span></span></div>
+                <div className="row"><b>Aportes de {anio}</b><span className="amt">{money(aportesAño.r)} <span className="muted small">/ {money(aportesAño.e)}</span></span></div>
               </div>
             </section>
           )}

@@ -418,6 +418,17 @@ label.lbl { display: flex; flex-direction: column; gap: 5px; font-size: 12px; fo
 .empezar .reg-iniciar, .reg-aviso .reg-iniciar { margin-top: 0; }
 .reg-aviso { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--panel-2); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; }
 
+/* cuenta del hogar */
+.cuenta-total small { display: block; color: var(--muted); font-size: 12.5px; }
+.cuenta-total strong { display: block; font-size: 30px; line-height: 1.2; letter-spacing: -.03em; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+.cuenta-aviso { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--red-soft); color: var(--red); font-size: 13px; font-weight: 500; }
+.btn.cuadrar { width: 100%; justify-content: center; margin: 12px 0 4px; }
+.cuadre { margin: 12px 0 4px; padding: 14px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.cuadre .field { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cuadre p { margin: 10px 0 12px; font-size: 13px; color: var(--muted); }
+.cuadre > div { display: flex; justify-content: flex-end; gap: 8px; }
+.cuenta-aportes { margin-top: 10px; border-top: 1px solid var(--line); }
+
 /* ventana Registrar */
 .modal-sm { max-width: 440px; }
 .modal-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }

@@ -2,6 +2,7 @@
 
 import { cookies } from "next/headers";
 import { refresh } from "next/cache";
+import { cuadrarCuentaHogar } from "./cuenta";
 import { pool, q } from "./db";
 import { aplicarPlantillaAMes, copiarPorDefecto } from "./meses";
 import { ANIO_COOKIE, VISTA_COOKIE } from "./vista";
@@ -319,6 +320,16 @@ export async function borrarMovimiento(rowId: number) {
   return run(async () => {
     await filaActiva("movimientos", rowId);
     await mutate("DELETE FROM fin.movimientos WHERE id=$1", [id(rowId)]);
+  });
+}
+
+/** Ajusta la cuenta del Hogar al saldo real del banco. `visto` es el total que la persona tenía en pantalla. */
+export async function cuadrarHogar(saldo: number, visto: number, fecha: string) {
+  return run(async () => {
+    const s = numOk(saldo), v = numOk(visto), f = fechaActiva(dateOk(fecha));
+    if (s == null || v == null || !f) throw new Error("Escribe el saldo del banco");
+    await cuadrarCuentaHogar(Math.round(s * 100) / 100, v, f);
+    refresh();
   });
 }
 

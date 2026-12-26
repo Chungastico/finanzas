@@ -85,5 +85,8 @@ export type ObjetivoAporte = { id: number; objetivo_id: number; fecha: string; m
 export type Totales = Record<Cat, { e: number; r: number }>;
 export type ResumenRow = { mes: number; tipo: Cat; estimado: number; real: number };
 
+/** Saldo que debería tener la cuenta del Hogar: total = apartados + libre. */
+export type CuentaHogar = { total: number; apartados: { nombre: string; monto: number }[]; libre: number };
+
 /** Aporte de una persona al Hogar en un mes (se muestra como ingreso del Hogar). */
 export type AporteHogar = { id: number; persona: Persona; nombre: string; estimado: number | null; real: number | null };
